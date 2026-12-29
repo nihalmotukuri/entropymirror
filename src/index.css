@@ -45,7 +45,8 @@ body {
 [data-scene="1"] .text-amber-300,
 [data-scene="1"] .text-amber-400,
 [data-scene="1"] .text-amber-500 {
-  color: #4f2500 !important;
+  color: #3a1900 !important;
+  text-shadow: 0 1px 8px rgba(255, 244, 214, 0.55);
 }
 [data-scene="1"] .border-white\/10,
 [data-scene="1"] .border-white\/15,

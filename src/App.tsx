@@ -203,6 +203,7 @@ export default function App() {
       combinedHash,
       spoofedCount: spoofedIds.size,
       totalCount: signals.length,
+      scene,
     });
   };
 
