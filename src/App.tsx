@@ -4,6 +4,8 @@ import { collectAllSignals } from "./lib/collectors";
 import { exposureLabel, formatUniqueness, sha256 } from "./lib/entropy";
 import { soundEngine } from "./lib/audio";
 import { exportIdentityCard } from "./lib/exportCard";
+import { TrackerReplay } from "./components/TrackerReplay";
+import { Activity } from "lucide-react";
 import type { BehavioralMetrics, FingerprintSignal } from "./lib/types";
 import { IdentitySigil } from "./components/IdentitySigil";
 import { StormShader } from "./components/StormShader";
@@ -14,6 +16,7 @@ export default function App() {
   const [spoofedIds, setSpoofedIds] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [combinedHash, setCombinedHash] = useState("--------");
+  const [replayOpen, setReplayOpen] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
   const [bootProgress, setBootProgress] = useState(0);
   const [shockwaveKey, setShockwaveKey] = useState(0);
@@ -176,6 +179,12 @@ export default function App() {
   };
 
   const selectedSignal = signals.find((s) => s.id === selectedId) || null;
+  const maxBits = useMemo(() => signals.reduce((sum, s) => sum + s.entropyBits, 0), [signals]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setReplayOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const uniqueness = formatUniqueness(totalBits);
   const status = exposureLabel(totalBits);
   const allDark = signals.length > 0 && spoofedIds.size === signals.length;
@@ -269,6 +278,14 @@ export default function App() {
           >
             <RotateCw className="w-3 h-3" />
             RESCAN
+          </button>
+
+          <button
+            onClick={() => setReplayOpen(true)}
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono rounded-none border border-white/10 bg-black/40 backdrop-blur-md hover:border-amber-400/50 transition-colors cursor-pointer"
+          >
+            <Activity className="w-3 h-3" />
+            SIMULATE
           </button>
 
           <button
@@ -373,6 +390,16 @@ export default function App() {
           </div>
         </footer>
       )}
-    </div>
+          <TrackerReplay
+        open={replayOpen}
+        onClose={() => setReplayOpen(false)}
+        signals={signals}
+        spoofedIds={spoofedIds}
+        totalBits={totalBits}
+        maxBits={maxBits}
+        uniqueness={uniqueness}
+        combinedHash={combinedHash}
+      />
+</div>
   );
 }

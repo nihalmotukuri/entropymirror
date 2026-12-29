@@ -12,6 +12,7 @@ const VERT = `
 `;
 
 const FRAG = `
+  #extension GL_OES_standard_derivatives : enable
   precision highp float;
   uniform vec2 u_res;
   uniform float u_time;
@@ -49,51 +50,81 @@ const FRAG = `
     vec2 uv = gl_FragCoord.xy / u_res.xy;
     vec2 p = (gl_FragCoord.xy - 0.5 * u_res.xy) / min(u_res.x, u_res.y);
 
-    // Heavy, cinematic parallax camera drift
-    vec2 cam = (u_mouse - 0.5) * 0.09;
-    p += cam;
+    // Drone camera controls: yaw (x), pitch (y), subtle hover bob
+    vec2 look = (u_mouse - 0.5);
+    float hoverBob = sin(u_time * 0.45) * 0.006;
+    float roll = look.x * -0.035;
+    mat2 rollMat = mat2(cos(roll), -sin(roll), sin(roll), cos(roll));
+    vec2 rp = rollMat * p;
 
+    float horizonY = 0.26 + look.y * -0.055 + hoverBob;
     float t = u_time * 0.04;
 
-    // 1. Deep cold storm fog (layered FBM)
-    float mist1 = fbm(p * 1.15 + vec2(t * 0.9, -t * 0.15));
-    float mist2 = fbm(p * 2.1 - vec2(t * 0.5, t * 0.25) + mist1 * 0.8);
+    // 1. Deep cold storm sky (slow parallax layer)
+    vec2 skyP = rp + look * 0.05;
+    float mist1 = fbm(skyP * 1.15 + vec2(t * 0.9, -t * 0.15));
+    float mist2 = fbm(skyP * 2.1 - vec2(t * 0.5, t * 0.25) + mist1 * 0.8);
     float fog = mix(mist1, mist2, 0.55);
 
-    vec3 abyss = vec3(0.015, 0.025, 0.036);      // near-black trench blue
-    vec3 stormBlue = vec3(0.06, 0.12, 0.17);    // cold steel-blue mist
-    vec3 paleFog = vec3(0.24, 0.33, 0.39);      // blown-out horizon haze
+    vec3 abyss = vec3(0.015, 0.025, 0.036);
+    vec3 stormBlue = vec3(0.06, 0.12, 0.17);
+    vec3 paleFog = vec3(0.24, 0.33, 0.39);
 
     vec3 col = mix(abyss, stormBlue, smoothstep(0.15, 0.78, fog));
 
-    // 2. Horizon mist bank separating sky and ground silhouette
-    float horizonY = 0.26;
+    // 2. Distant scrolling architectural / ridge silhouettes on horizon
+    float ridgeX = (rp.x + look.x * 0.18) * 3.8 + u_time * 0.025;
+    float ridgeH = fbm(vec2(ridgeX, 1.7)) * 0.09 + 0.01;
+    float ridgeMask = smoothstep(horizonY + ridgeH, horizonY + ridgeH - 0.008, uv.y)
+                    * smoothstep(horizonY - 0.01, horizonY + 0.015, uv.y);
+    col = mix(col, abyss * 1.35, ridgeMask * 0.65);
+
+    // Horizon mist bank separating sky and ground
     float horizonBand = exp(-abs(uv.y - horizonY) * 6.5);
     col = mix(col, paleFog, horizonBand * (0.45 + fog * 0.35));
 
-    // Dark wet foreground silhouette floor
-    float groundMask = smoothstep(horizonY + 0.03, horizonY - 0.09, uv.y);
-    col *= mix(1.0, 0.22, groundMask);
+    // 3. Perspective 3D wet ground plane scrolling toward the drone
+    float groundMask = smoothstep(horizonY + 0.02, horizonY - 0.02, uv.y);
+    if (uv.y < horizonY + 0.02) {
+      float depth = max(horizonY - uv.y, 0.004);
+      float z = 0.22 / depth;
+      float x = (rp.x + look.x * 0.35) * z * 1.4;
+      vec2 world = vec2(x, z + u_time * 0.55);
 
-    // 3. Diagonal volumetric god-rays (top-right slicing through mist)
+      // Wet terrain ripples scrolling past
+      float terrain = fbm(world * 0.75);
+      vec3 groundCol = mix(abyss * 0.65, stormBlue * 0.45, terrain * exp(-z * 0.14));
+
+      // Ultra-subtle reconnaissance range grid lines on the floor
+      vec2 grid = abs(fract(world * 0.85 - 0.5) - 0.5) / fwidth(world * 0.85);
+      float line = 1.0 - min(min(grid.x, grid.y), 1.0);
+      float gridFade = exp(-z * 0.22) * smoothstep(0.0, 0.08, depth);
+      groundCol += vec3(0.45, 0.62, 0.72) * line * gridFade * 0.09;
+
+      col = mix(col, groundCol, groundMask);
+    }
+
+    // 4. Diagonal volumetric god-rays (far parallax layer)
+    vec2 rayP = rp + look * 0.03;
     vec2 lightDir = normalize(vec2(0.62, 0.78));
-    float rayCoord = dot(p - vec2(0.35, 0.55), vec2(-lightDir.y, lightDir.x));
-    float rayMask = fbm(vec2(rayCoord * 5.2 + t * 0.35, p.y * 0.4));
+    float rayCoord = dot(rayP - vec2(0.35, 0.55), vec2(-lightDir.y, lightDir.x));
+    float rayMask = fbm(vec2(rayCoord * 5.2 + t * 0.35, rayP.y * 0.4));
     float raySpread = smoothstep(0.95, 0.0, abs(rayCoord + 0.08));
     float rayFalloff = smoothstep(-0.35, 0.75, uv.y);
     vec3 rayColor = vec3(0.72, 0.84, 0.92);
     col += rayColor * rayMask * raySpread * rayFalloff * (0.28 + 0.18 * u_intensity);
 
-    // 4. Distant warm flare / ember glow on horizon
-    float flarePos = length(vec2(p.x - 0.42, uv.y - (horizonY + 0.02)) * vec2(1.0, 2.2));
+    // 5. Distant warm flare / ember glow on horizon
+    float flareX = rp.x - 0.42 + look.x * 0.14;
+    float flarePos = length(vec2(flareX, uv.y - (horizonY + 0.02)) * vec2(1.0, 2.2));
     float flare = exp(-flarePos * 4.5);
     vec3 ember = vec3(1.0, 0.42, 0.12);
     col += ember * flare * (0.25 + 0.75 * u_intensity) * (0.75 + 0.25 * sin(u_time * 1.4));
 
-    // Subtle wet-ground reflection of the ember flare
-    float reflX = abs(p.x - 0.42);
-    float refl = exp(-reflX * 5.0) * groundMask * (0.5 + 0.5 * noise(vec2(p.x * 18.0, uv.y * 65.0 + u_time * 0.5)));
-    col += ember * refl * 0.32 * u_intensity;
+    // Perspective-aligned wet-ground reflection of the ember flare
+    float reflX = abs(flareX);
+    float refl = exp(-reflX * 5.2) * groundMask * (0.45 + 0.55 * noise(vec2(rp.x * 16.0, uv.y * 55.0 + u_time * 1.8)));
+    col += ember * refl * 0.34 * u_intensity;
 
     // 6. Theatrical vignette
     float vig = smoothstep(1.32, 0.22, length(p * vec2(0.85, 1.0)));
@@ -133,6 +164,8 @@ export function StormShader({ intensity }: StormShaderProps) {
     if (!canvas) return;
     const gl = canvas.getContext("webgl");
     if (!gl) return;
+    // Enable fwidth() for crisp perspective grid lines in WebGL1
+    gl.getExtension("OES_standard_derivatives");
 
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!;
@@ -176,9 +209,8 @@ export function StormShader({ intensity }: StormShaderProps) {
     let raf = 0;
     const start = performance.now();
     const render = (now: number) => {
-      // Heavy damped lerp so the camera feels weighty, not twitchy
-      mouseRef.current.x += (targetMouseRef.current.x - mouseRef.current.x) * 0.035;
-      mouseRef.current.y += (targetMouseRef.current.y - mouseRef.current.y) * 0.035;
+      mouseRef.current.x += (targetMouseRef.current.x - mouseRef.current.x) * 0.032;
+      mouseRef.current.y += (targetMouseRef.current.y - mouseRef.current.y) * 0.032;
 
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform1f(uTime, (now - start) / 1000);
