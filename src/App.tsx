@@ -8,8 +8,7 @@ import { TrackerReplay } from "./components/TrackerReplay";
 import { Activity } from "lucide-react";
 import type { BehavioralMetrics, FingerprintSignal } from "./lib/types";
 import { IdentitySigil } from "./components/IdentitySigil";
-import { StormShader } from "./components/StormShader";
-import { ScrambleText } from "./components/ScrambleText";
+import { StormShader, type SceneId } from "./components/StormShader";
 
 export default function App() {
   const [signals, setSignals] = useState<FingerprintSignal[]>([]);
@@ -17,6 +16,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [combinedHash, setCombinedHash] = useState("--------");
   const [replayOpen, setReplayOpen] = useState(false);
+  const [scene, setScene] = useState<SceneId>(0);
   const [audioOn, setAudioOn] = useState(false);
   const [bootProgress, setBootProgress] = useState(0);
   const [shockwaveKey, setShockwaveKey] = useState(0);
@@ -181,7 +181,11 @@ export default function App() {
   const selectedSignal = signals.find((s) => s.id === selectedId) || null;
   const maxBits = useMemo(() => signals.reduce((sum, s) => sum + s.entropyBits, 0), [signals]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setReplayOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setReplayOpen(false);
+      if (e.key === "ArrowRight") setScene((s) => ((s + 1) % 3) as SceneId);
+      if (e.key === "ArrowLeft") setScene((s) => ((s + 2) % 3) as SceneId);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -223,8 +227,8 @@ export default function App() {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#030407] text-zinc-100 select-none">
-      <StormShader intensity={Math.min(1, totalBits / 28)} />
+    <div data-scene={scene} className="relative h-screen w-screen overflow-hidden bg-[#030407] text-zinc-100 select-none">
+      <StormShader intensity={Math.min(1, totalBits / 28)} scene={scene} />
       <IdentitySigil
         signals={signals}
         spoofedIds={spoofedIds}
@@ -400,6 +404,22 @@ export default function App() {
         uniqueness={uniqueness}
         combinedHash={combinedHash}
       />
-</div>
+      {/* Scene Sector Selector */}
+      <div className="fixed bottom-4 right-6 z-20 flex items-center gap-1 border border-white/10 bg-black/40 backdrop-blur-md p-1 font-mono text-[10px] tracking-wider">
+        {(["01 RIDGE", "02 SHORE", "03 DUSK"] as const).map((label, idx) => (
+          <button
+            key={label}
+            onClick={() => setScene(idx as SceneId)}
+            className={`px-2.5 py-1 transition-colors cursor-pointer ${
+              scene === idx
+                ? "bg-amber-500/15 border border-amber-400/70 text-amber-200"
+                : "border border-transparent text-zinc-400 hover:text-zinc-100"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

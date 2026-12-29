@@ -58,8 +58,7 @@ export function TrackerReplay({
       : `1 in ${Math.round(maxPool).toLocaleString()}`;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+    <div data-surface="dark" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
